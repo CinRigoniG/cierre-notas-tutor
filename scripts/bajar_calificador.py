@@ -12,6 +12,7 @@ alumno (itemname, itemmodule, cmid, nota cruda). Lee el calificador por comisió
 """
 import asyncio, json, re, sys, datetime
 from _cliente import cliente
+from _texto import consola_utf8
 
 COMISION = re.compile(r"C\d-\d\d")
 
@@ -87,6 +88,7 @@ async def main(course_id, salida, url=None, comision=None, mias=False):
     print(f"OK {len(alumnos)} alumnos -> {salida}")
 
 if __name__ == "__main__":
+    consola_utf8()
     a = sys.argv[1:]
     url = a[a.index("--url") + 1] if "--url" in a else None
     com = a[a.index("--comision") + 1] if "--comision" in a else None

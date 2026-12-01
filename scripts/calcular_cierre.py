@@ -33,6 +33,7 @@ import json, re, sys, unicodedata, shutil, pathlib
 from decimal import Decimal, ROUND_HALF_UP
 import openpyxl, warnings
 import quinttos
+from _texto import leer_texto, consola_utf8
 warnings.filterwarnings("ignore", message="Data Validation extension")
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
@@ -139,8 +140,8 @@ def main():
     cal_p, out_dir, etiqueta = a[0], pathlib.Path(a[2]), a[3]
     acta_p = None if a[1] == "-" else pathlib.Path(a[1])
     comis = [c.strip().upper() for c in a[a.index("--comision") + 1].split(",")] if "--comision" in a else []
-    override = json.load(open(a[a.index("--instancias") + 1], encoding="utf-8")) if "--instancias" in a else {}
-    cal = json.load(open(cal_p, encoding="utf-8"))
+    override = json.loads(leer_texto(a[a.index("--instancias") + 1])) if "--instancias" in a else {}
+    cal = json.loads(leer_texto(cal_p))
 
     # catálogo de ítems
     items = {}
@@ -210,7 +211,7 @@ def main():
         por_mail = {al["email"].lower(): al for al in cal["alumnos"]}
         por_nom = {norm(f"{al['apellido']} {al['nombre']}"): al for al in cal["alumnos"]}
         malos, n = [], 0
-        for i, ln in enumerate(open(a[a.index("--ajustes") + 1], encoding="utf-8-sig"), 1):
+        for i, ln in enumerate(leer_texto(a[a.index("--ajustes") + 1]).splitlines(), 1):
             ln = ln.strip()
             if not ln or ln.startswith("#") or ln.lower().startswith("alumno;"):
                 continue
@@ -241,7 +242,7 @@ def main():
     # alumnos que no pueden promocionar por algo que no está en el aula (ej. oral de Prog 4)
     forz = {}
     if "--forzar-regular" in a:
-        for ln in open(a[a.index("--forzar-regular") + 1], encoding="utf-8"):
+        for ln in leer_texto(a[a.index("--forzar-regular") + 1]).splitlines():
             ln = ln.strip()
             if not ln or ln.startswith("#"):
                 continue
@@ -371,4 +372,5 @@ def main():
     print("->", det_out)
 
 if __name__ == "__main__":
+    consola_utf8()
     main()
