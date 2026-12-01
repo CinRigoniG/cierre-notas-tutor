@@ -1,0 +1,267 @@
+"""Calcula la nota final de cierre (Prog I / Prog II TUPaD) y arma las planillas.
+
+Uso:
+  python calcular_cierre.py <calificador.json> <acta_quinttos.xlsx | -> <carpeta_salida> <etiqueta>
+                            [--comision C1-05[,C1-06]] [--instancias instancias.json] [--solo-instancias]
+
+- calificador.json: lo que baja bajar_calificador.py.
+- acta_quinttos.xlsx: la planilla de importación que da Quinttos (hoja "Importacion",
+  alumnos desde la fila 4, nombre en la columna E, nota en la F).
+  Con "-" en lugar del acta, las filas salen del padrón de Moodle (sin matrícula ni DNI)
+  y no se genera la planilla de importación.
+- --comision: calcula solo los alumnos de esas comisiones (vista del tutor). Con acta,
+  completa solo las filas de esos alumnos y deja el resto del acta como estaba.
+- --instancias: corrige la clasificación automática por cmid
+  ({"<cmid>": "P1|P2|TPI|excluir", "<cmid>_ext": true|false}).
+- --solo-instancias: muestra cómo quedó clasificado cada ítem y sale (para revisar antes).
+
+Las reglas están en ../reglas.md. Esta es la única implementación: si cambia una regla,
+cambia acá y en reglas.md a la vez.
+"""
+import json, re, sys, unicodedata, shutil, pathlib
+from decimal import Decimal, ROUND_HALF_UP
+import openpyxl, warnings
+import quinttos
+warnings.filterwarnings("ignore", message="Data Validation extension")
+from openpyxl.styles import Font, PatternFill, Alignment
+from openpyxl.utils import get_column_letter
+
+# ---------------------------------------------------------------- instancias
+EXCLUIR = re.compile(r"modelo|simulacro|borrado|pr[aá]ctica", re.I)
+ES_EXT = re.compile(r"extraordinari", re.I)
+
+def clasificar(item, override):
+    cm = str(item["cmid"])
+    nombre = item["itemname"] or ""
+    if cm in override:
+        tipo = override[cm]
+    elif EXCLUIR.search(nombre):
+        tipo = "excluir"
+    elif item["itemmodule"] == "assign" and re.search(r"trabajo integrador", nombre, re.I):
+        tipo = "TPI"
+    elif item["itemmodule"] == "quiz" and re.search(r"primer (examen )?parcial", nombre, re.I):
+        tipo = "P1"
+    elif item["itemmodule"] == "quiz" and re.search(r"segundo (examen )?parcial", nombre, re.I):
+        tipo = "P2"
+    else:
+        tipo = "excluir"
+    ext = override.get(cm + "_ext", bool(ES_EXT.search(nombre)))
+    return tipo, ext
+
+# ---------------------------------------------------------------- reglas
+def r6(x):
+    return round(x, 6)
+
+def nf_formula(p1, p2, tpi):
+    return r6(((p1 + p2) / 2) * 0.3 + tpi * 0.7)
+
+def evaluar(p1, p2, tpi, ext):
+    """p1, p2, tpi: mejor nota 0-100 (0 si no hay). ext: rindió alguna extraordinaria de parcial.
+    Devuelve (condicion, nota_0_100, motivo)."""
+    nf = nf_formula(p1, p2, tpi)
+    # Regla 1: recursa
+    if p1 < 40 or p2 < 40:
+        cual = " y ".join(n for n, v in (("P1", p1), ("P2", p2)) if v < 40)
+        return "Recursa", min(nf, 20.0), f"{cual} < 40 o ausente; nota = mín(NF {nf:g}; 20)"
+    # Regla 2: promoción
+    if p1 >= 60 and p2 >= 60 and tpi >= 60 and not ext:
+        return "Promociona", nf, "P1, P2 y TPI ≥ 60 sin extraordinaria"
+    # Regla 3: regular
+    if ext:
+        m = "rindió instancia extraordinaria"
+    elif p1 < 60 or p2 < 60:
+        m = "parcial entre 40 y 59"
+    elif tpi == 0:
+        m = "parciales aprobados, sin TPI"
+    else:
+        m = "parciales aprobados, TPI < 60"
+    return "Regular", 50.0, m
+
+def a_quinttos(nota):
+    n = int(Decimal(str(r6(nota / 10))).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    return max(n, 1)
+
+# ---------------------------------------------------------------- cruce por nombre
+def norm(s):
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode()
+    return re.sub(r"\s+", " ", re.sub(r"[^A-Z ]", " ", s.upper())).strip()
+
+def cruzar(acta, alumnos):
+    """acta: [{fila, nombre}], alumnos: dicts de Moodle. Devuelve {fila: (alumno, tipo_cruce)}."""
+    por_exacto, por_set = {}, {}
+    for a in alumnos:
+        k = norm(f"{a['apellido']} {a['nombre']}")
+        por_exacto.setdefault(k, []).append(a)
+        por_set.setdefault(frozenset(k.split()), []).append(a)
+    usados, res = set(), {}
+    def tomar(fila, cands, tipo):
+        cands = [c for c in cands if c["id"] not in usados]
+        if len(cands) == 1:
+            usados.add(cands[0]["id"]); res[fila] = (cands[0], tipo); return True
+        return False
+    pend = []
+    for r in acta:
+        k = norm(r["nombre"])
+        if not (tomar(r["fila"], por_exacto.get(k, []), "exacto") or
+                tomar(r["fila"], por_set.get(frozenset(k.split()), []), "mismas palabras")):
+            pend.append(r)
+    # último intento: todas las palabras de uno contenidas en el otro, candidato único
+    for r in pend:
+        t = set(norm(r["nombre"]).split())
+        cands = [a for a in alumnos if a["id"] not in usados and len(t) >= 2 and
+                 (t <= set(norm(f"{a['apellido']} {a['nombre']}").split()) or
+                  set(norm(f"{a['apellido']} {a['nombre']}").split()) <= t)]
+        tomar(r["fila"], cands, "parcial (revisar)")
+    return res
+
+# ---------------------------------------------------------------- principal
+def main():
+    a = sys.argv[1:]
+    cal_p, out_dir, etiqueta = a[0], pathlib.Path(a[2]), a[3]
+    acta_p = None if a[1] == "-" else pathlib.Path(a[1])
+    comis = [c.strip().upper() for c in a[a.index("--comision") + 1].split(",")] if "--comision" in a else []
+    override = json.load(open(a[a.index("--instancias") + 1], encoding="utf-8")) if "--instancias" in a else {}
+    cal = json.load(open(cal_p, encoding="utf-8"))
+
+    # catálogo de ítems
+    items = {}
+    for al in cal["alumnos"]:
+        for it in al["items"]:
+            items.setdefault(it["cmid"], it)
+    clas = {cm: clasificar(it, override) for cm, it in items.items()}
+    cant = {cm: sum(1 for al in cal["alumnos"] for it in al["items"] if it["cmid"] == cm and it["nota"] is not None)
+            for cm in items}
+    print("Instancias:")
+    for cm, it in items.items():
+        t, e = clas[cm]
+        if t != "excluir" or re.search(r"parcial|integrador|extraord", it["itemname"] or "", re.I):
+            print(f"  {t:8} {'EXT' if e else '   '} cmid {cm:>6}  notas {cant[cm]:>4}  {it['itemname']}")
+    if "--solo-instancias" in a:
+        return
+
+    # notas por alumno
+    for al in cal["alumnos"]:
+        best = {"P1": (0.0, None, False), "P2": (0.0, None, False), "TPI": (0.0, None, False)}
+        ext = False; alguna = False
+        for it in al["items"]:
+            t, e = clas[it["cmid"]]
+            if t == "excluir" or it["nota"] is None:
+                continue
+            v = float(it["nota"]); alguna = True
+            if e and t in ("P1", "P2"):
+                ext = True
+                v = min(v, 50.0)  # un parcial aprobado en extraordinaria vale 50 (reglas.md, regla 3)
+            if v > best[t][0] or best[t][1] is None:
+                best[t] = (v, it["itemname"], e)
+        al["calc"] = {"P1": best["P1"], "P2": best["P2"], "TPI": best["TPI"], "ext": ext,
+                      "sin_notas": max(best[k][0] for k in best) == 0}
+
+    def es_mio(al):
+        return not comis or any(c in (al["comision"] or "").upper() for c in comis)
+    mios = [al for al in cal["alumnos"] if es_mio(al)]
+    if comis:
+        print(f"\nComisión {', '.join(comis)}: {len(mios)} alumnos")
+        if not mios:
+            sys.exit("ningún alumno del calificador está en esa comisión: revisá el nombre (ej. C1-05)")
+
+    # acta (o padrón de Moodle si no hay acta)
+    if acta_p:
+        quinttos.opciones_desplegable(acta_p)  # corta acá si el acta no es la original de Quinttos
+        wb = openpyxl.load_workbook(acta_p, read_only=True)
+        ws = wb["Importacion"]
+        acta = []
+        for row in range(4, ws.max_row + 1):
+            nom = ws.cell(row, 5).value
+            if nom:
+                acta.append({"fila": row, "nombre": str(nom), "orden": ws.cell(row, 1).value,
+                             "matricula": ws.cell(row, 2).value, "documento": ws.cell(row, 3).value})
+        cruce = cruzar(acta, cal["alumnos"])  # contra todo el curso, para no forzar cruces falsos
+        if comis:
+            acta = [r for r in acta if r["fila"] in cruce and es_mio(cruce[r["fila"]][0])]
+    else:
+        mios.sort(key=lambda x: norm(f"{x['apellido']} {x['nombre']}"))
+        acta, cruce = [], {}
+        for i, al in enumerate(mios, 1):
+            acta.append({"fila": i, "nombre": f"{al['apellido']} {al['nombre']}".upper(), "orden": i,
+                         "matricula": None, "documento": None})
+            cruce[i] = (al, "padrón Moodle")
+
+    filas, notas_q = [], {}
+    for r in acta:
+        al, tipo = cruce.get(r["fila"], (None, ""))
+        f = dict(r, cruce=tipo or "no está en Moodle")
+        if al:
+            c = al["calc"]
+            f.update(moodle=f"{al['apellido']}, {al['nombre']}", email=al["email"], comision=al["comision"],
+                     P1=c["P1"][0], P1_inst=c["P1"][1] or "", P2=c["P2"][0], P2_inst=c["P2"][1] or "",
+                     TPI=c["TPI"][0], TPI_inst=c["TPI"][1] or "", ext="Sí" if c["ext"] else "")
+            if c["sin_notas"]:
+                f.update(condicion="Sin notas", nota=None, quinttos=None, motivo="sin notas en parciales ni TPI: línea vacía")
+            else:
+                cond, nota, mot = evaluar(c["P1"][0], c["P2"][0], c["TPI"][0], c["ext"])
+                f.update(condicion=cond, nota=r6(nota), quinttos=a_quinttos(nota), motivo=mot)
+        else:
+            f.update(condicion="No está en Moodle", nota=None, quinttos=None, motivo="no se encontró en el aula: línea vacía")
+        filas.append(f)
+        notas_q[r["fila"]] = None if f["quinttos"] is None else str(f["quinttos"])
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    imp_out = None
+    if acta_p:
+        imp_out = out_dir / f"{acta_p.stem}_CALCULADO{'_' + '_'.join(comis) if comis else ''}.xlsx"
+        quinttos.escribir(acta_p, imp_out, notas_q)
+
+    # detalle
+    wd = openpyxl.Workbook(); d = wd.active; d.title = "Cierre"
+    cols = [("#", "orden"), ("Matrícula", "matricula"), ("Documento", "documento"), ("Apellido y Nombre (acta)", "nombre"),
+            ("Alumno en Moodle", "moodle"), ("Cruce", "cruce"), ("Comisión", "comision"), ("Email", "email"),
+            ("P1", "P1"), ("P1 instancia", "P1_inst"), ("P2", "P2"), ("P2 instancia", "P2_inst"),
+            ("TPI", "TPI"), ("TPI instancia", "TPI_inst"), ("Rindió extraord.", "ext"),
+            ("Condición", "condicion"), ("Nota (0-100)", "nota"), ("Calificación Quinttos", "quinttos"), ("Motivo", "motivo")]
+    d.append([c[0] for c in cols])
+    colores = {"Promociona": "D9EAD3", "Regular": "FFF2CC", "Recursa": "F4CCCC"}
+    for f in filas:
+        d.append([f.get(k) for _, k in cols])
+        fill = colores.get(f["condicion"])
+        if fill:
+            d.cell(d.max_row, 16).fill = PatternFill("solid", fgColor=fill)
+        if f["cruce"] == "parcial (revisar)":
+            d.cell(d.max_row, 6).fill = PatternFill("solid", fgColor="F9CB9C")
+    for i, (h, _) in enumerate(cols, 1):
+        d.cell(1, i).font = Font(bold=True)
+        d.column_dimensions[get_column_letter(i)].width = min(45, max(10, len(h) + 4))
+    d.freeze_panes = "E2"; d.auto_filter.ref = d.dimensions
+
+    s = wd.create_sheet("Resumen")
+    from collections import Counter
+    cnt = Counter(f["condicion"] for f in filas)
+    s.append(["Condición", "Alumnos"]); [s.append([k, v]) for k, v in cnt.most_common()]
+    s.append([]); s.append(["Calificación Quinttos", "Alumnos"])
+    q = Counter(f["quinttos"] for f in filas if f["quinttos"] is not None)
+    [s.append([k, q[k]]) for k in sorted(q)]
+    s.append([]); s.append(["Cruces a revisar", sum(1 for f in filas if f["cruce"] == "parcial (revisar)")])
+    s.append(["Calificador bajado", cal["bajado"]])
+
+    ns = wd.create_sheet("En Moodle, no en el acta")
+    ns.append(["Apellido", "Nombre", "Email", "Comisión", "P1", "P2", "TPI"])
+    ids = {cruce[k][0]["id"] for k in cruce}
+    for al in (mios if acta_p else []):
+        if al["id"] not in ids:
+            c = al["calc"]; ns.append([al["apellido"], al["nombre"], al["email"], al["comision"], c["P1"][0], c["P2"][0], c["TPI"][0]])
+
+    ins = wd.create_sheet("Instancias")
+    ins.append(["cmid", "Tipo", "Extraordinaria", "Notas cargadas", "Ítem"])
+    for cm, it in items.items():
+        t, e = clas[cm]; ins.append([cm, t, "Sí" if e else "", cant[cm], it["itemname"]])
+
+    det_out = out_dir / f"Detalle_cierre_{etiqueta}.xlsx"
+    wd.save(det_out)
+    print("\nResumen:", dict(cnt), "| cruces a revisar:", sum(1 for f in filas if f["cruce"] == "parcial (revisar)"),
+          "| en Moodle sin acta:", ns.max_row - 1)
+    print("Quinttos:", dict(sorted(q.items())))
+    if imp_out:
+        print("->", imp_out)
+    print("->", det_out)
+
+if __name__ == "__main__":
+    main()
