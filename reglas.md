@@ -1,6 +1,6 @@
 # Condiciones de cierre: Programación I a IV (TUPaD, cursada A2026)
 
-Versión 3, del 01/12/2026, con las decisiones de la profesora. Desde la versión 3 incluye Prog III y IV, con las mismas reglas. Esta es la única fuente de las reglas: el script `scripts/calcular_cierre.py` las implementa tal cual. Si cambia una regla, se cambia acá y en el script al mismo tiempo.
+Versión 4, del 01/12/2026, con las decisiones de la profesora. Desde la versión 3 incluye Prog III y IV, con las mismas reglas. Esta es la única fuente de las reglas: el script `scripts/calcular_cierre.py` las implementa tal cual. Si cambia una regla, se cambia acá y en el script al mismo tiempo.
 
 ---
 
@@ -21,6 +21,15 @@ Todas las notas están en escala 0 a 100 y se toman del calificador de Moodle.
 - **Lo que no está en el aula.** Si la profesora pasa una lista de alumnos que no pueden promocionar, por ejemplo quienes desaprobaron el oral del P2 de Prog IV, esos alumnos van con 50, salvo que recursen.
 - No cuentan: modelos de parcial, ítems «test», simulacros, ni ítems marcados «[Borrado en progreso]».
 - Las copias de un turno, por ejemplo «Turno mañana (copia)», sí cuentan como esa misma instancia.
+
+### Instancias orales (y todo lo que no está en el aula)
+Una instancia oral de un examen no figura en el calificador de Moodle. **Si en algún examen hubo una instancia oral, no se cierra con la nota del aula sola**:
+1. Se le pide al tutor de la comisión **su planilla o el link** donde registró el resultado del oral.
+2. Se verifica la instancia: para cada alumno que tuvo oral, se pone lado a lado la nota del aula y el resultado de la planilla.
+3. **El tutor confirma qué nota queda para esa instancia.** Puede ser una nota de 0 a 100 para el examen, o «no puede promocionar» (regular, 50).
+4. Solo lo confirmado se carga como **ajuste**, con el motivo y la fuente («oral 27/11, planilla de C4-05»). En el detalle queda en la columna «Ajuste confirmado».
+
+Nunca se deduce el resultado de un oral. Si no hay planilla ni confirmación, ese examen queda sin ajuste y se avisa que la condición de esos alumnos puede no ser la final.
 
 ## 2. Reglas, en orden de prioridad
 

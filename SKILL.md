@@ -36,6 +36,30 @@ condición final la define ella.
   profesora se lo pasó. Si viene, se completan **solo** las filas de sus alumnos, con el
   desplegable intacto. Si no viene, el detalle se arma con el padrón de Moodle.
 
+## Paso 0: ¿hubo instancia oral? (no se saltea)
+Antes de calcular, preguntá: **«¿En algún examen de esta materia hubo instancia oral?»**
+Por ejemplo, el P2 de Prog IV. El resultado del oral no está en el aula.
+
+Si la respuesta es sí:
+1. Pedile al tutor **su planilla o el link** donde registró el resultado del oral de su
+   comisión. Puede ser un .xlsx o .csv que suba, o un link de Google Sheets. Si el
+   link no se puede leer (está privado), pedí que lo descarguen como .xlsx o que lo
+   compartan como «cualquier persona con el link».
+2. **Verificá la instancia.** Para cada alumno con oral, mostrá en una tabla la nota del
+   aula de ese examen y lo que dice la planilla del oral. Marcá lo que no cierra: alumnos
+   de la planilla que no están en el aula, alumnos que rindieron en el aula pero no
+   figuran en la planilla, o resultados ambiguos.
+3. **Pedí que confirmen qué nota queda para esa instancia**, alumno por alumno o en
+   bloque, por ejemplo: «los que tienen las dos preguntas bien quedan con la nota del
+   aula; los que tienen una sola van con REGULAR». No completes nada por tu cuenta.
+4. Escribí lo confirmado en `ajustes_<materia>.csv`, en la carpeta de trabajo, y pasalo
+   con `--ajustes`. Una línea por alumno: `alumno;examen;nota;motivo`, donde examen es
+   P1, P2 o TPI, nota va de 0 a 100 o es REGULAR, y el motivo cita la fuente («oral
+   27/11, planilla C4-05»). El archivo queda como registro de qué se confirmó.
+
+Si el tutor no tiene la planilla, calculá igual, pero decile explícitamente que la
+condición de los alumnos que tuvieron oral **no está verificada**.
+
 ## Pasos
 
 Los scripts usan el venv de tup-campus-navigator para bajar los datos, porque ese venv
@@ -52,7 +76,7 @@ $VENV $S/bajar_calificador.py 74 calificador.json --mis-comisiones   # o --comis
 # 2. Revisar cómo quedó clasificada cada instancia (no se saltea)
 python $S/calcular_cierre.py calificador.json - salida C1-05 --solo-instancias
 
-# 3. Calcular, sin acta:
+# 3. Calcular (agregá --ajustes ajustes_<materia>.csv si hubo oral; ver paso 0), sin acta:
 python $S/calcular_cierre.py calificador.json - salida C1-05 --comision C1-05
 #    o con el acta de Quinttos:
 python $S/calcular_cierre.py calificador.json <acta.xlsx> salida C1-05 --comision C1-05

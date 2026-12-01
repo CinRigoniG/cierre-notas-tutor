@@ -3,7 +3,7 @@
 Uso:
   python calcular_cierre.py <calificador.json> <acta_quinttos.xlsx | -> <carpeta_salida> <etiqueta>
                             [--comision C1-05[,C1-06]] [--instancias instancias.json] [--solo-instancias]
-                            [--forzar-regular lista.txt]
+                            [--forzar-regular lista.txt] [--ajustes ajustes.csv]
 
 - calificador.json: lo que baja bajar_calificador.py.
 - acta_quinttos.xlsx: la planilla de importación que da Quinttos (hoja "Importacion",
@@ -14,6 +14,13 @@ Uso:
   completa solo las filas de esos alumnos y deja el resto del acta como estaba.
 - --instancias: corrige la clasificación automática por cmid
   ({"<cmid>": "P1|P2|TPI|excluir", "<cmid>_ext": true|false}).
+- --ajustes: notas CONFIRMADAS por el tutor o la profesora para una instancia que no
+  está en el aula (típicamente un oral). Un ajuste por línea, separado por «;»:
+      alumno;examen;nota;motivo
+  alumno = email o «APELLIDO NOMBRE» como figura en Moodle; examen = P1, P2 o TPI;
+  nota = la nota 0-100 que queda para ese examen, o REGULAR si no puede promocionar
+  (equivale a --forzar-regular); motivo = de dónde sale (ej. «oral 27/11, planilla C4-05»).
+  La nota ajustada reemplaza la que salió del aula y queda registrada en el detalle.
 - --forzar-regular: archivo con un alumno por línea (email o «APELLIDO NOMBRE»), y
   opcionalmente «;motivo». Esos alumnos no pueden promocionar: van con 50 si no recursan.
   Sirve para lo que no está en el aula, como el oral del P2 de Prog 4.
@@ -198,6 +205,39 @@ def main():
         calc["sin_notas"] = max(calc["P1"][0], calc["P2"][0], calc["TPI"][0]) == 0
         al["calc"] = calc
 
+    # ajustes confirmados (instancias orales u otras que no están en el aula)
+    if "--ajustes" in a:
+        por_mail = {al["email"].lower(): al for al in cal["alumnos"]}
+        por_nom = {norm(f"{al['apellido']} {al['nombre']}"): al for al in cal["alumnos"]}
+        malos, n = [], 0
+        for i, ln in enumerate(open(a[a.index("--ajustes") + 1], encoding="utf-8-sig"), 1):
+            ln = ln.strip()
+            if not ln or ln.startswith("#") or ln.lower().startswith("alumno;"):
+                continue
+            campos = [x.strip() for x in ln.split(";")] + ["", "", ""]
+            quien, examen, nota, motivo = campos[0], campos[1].upper(), campos[2].upper(), campos[3] or "ajuste confirmado"
+            al = por_mail.get(quien.lower()) or por_nom.get(norm(quien))
+            if not al:
+                malos.append(f"línea {i}: no encontré a «{quien}» en el aula"); continue
+            c = al["calc"]
+            if nota == "REGULAR" or examen == "REGULAR":
+                c["forzado"] = motivo
+            elif examen in ("P1", "P2", "TPI"):
+                try:
+                    v = float(nota.replace(",", "."))
+                    assert 0 <= v <= 100
+                except Exception:
+                    malos.append(f"línea {i}: nota inválida «{nota}»"); continue
+                c[examen] = (v, f"AJUSTE: {motivo}", False)
+                c["sin_notas"] = max(c["P1"][0], c["P2"][0], c["TPI"][0]) == 0
+            else:
+                malos.append(f"línea {i}: examen inválido «{campos[1]}» (P1, P2, TPI o REGULAR)"); continue
+            c.setdefault("ajustes", []).append(f"{examen if examen != 'REGULAR' else ''}{' ' if examen != 'REGULAR' else ''}{nota}: {motivo}".strip())
+            n += 1
+        print(f"  ajustes aplicados: {n}")
+        if malos:
+            sys.exit("ajustes con problemas (no se calculó nada):\n  " + "\n  ".join(malos))
+
     # alumnos que no pueden promocionar por algo que no está en el aula (ej. oral de Prog 4)
     forz = {}
     if "--forzar-regular" in a:
@@ -258,7 +298,8 @@ def main():
             c = al["calc"]
             f.update(moodle=f"{al['apellido']}, {al['nombre']}", email=al["email"], comision=al["comision"],
                      P1=c["P1"][0], P1_inst=c["P1"][1] or "", P2=c["P2"][0], P2_inst=c["P2"][1] or "",
-                     TPI=c["TPI"][0], TPI_inst=c["TPI"][1] or "", ext="Sí" if c["ext"] else "")
+                     TPI=c["TPI"][0], TPI_inst=c["TPI"][1] or "", ext="Sí" if c["ext"] else "",
+                     ajuste=" | ".join(c.get("ajustes", [])))
             if c["sin_notas"]:
                 f.update(condicion="Sin notas", nota=None, quinttos=None, motivo="sin notas en parciales ni TPI: línea vacía")
             else:
@@ -280,7 +321,7 @@ def main():
     cols = [("#", "orden"), ("Matrícula", "matricula"), ("Documento", "documento"), ("Apellido y Nombre (acta)", "nombre"),
             ("Alumno en Moodle", "moodle"), ("Cruce", "cruce"), ("Comisión", "comision"), ("Email", "email"),
             ("P1", "P1"), ("P1 instancia", "P1_inst"), ("P2", "P2"), ("P2 instancia", "P2_inst"),
-            ("TPI", "TPI"), ("TPI instancia", "TPI_inst"), ("Rindió extraord.", "ext"),
+            ("TPI", "TPI"), ("TPI instancia", "TPI_inst"), ("Rindió extraord.", "ext"), ("Ajuste confirmado", "ajuste"),
             ("Condición", "condicion"), ("Nota (0-100)", "nota"), ("Calificación Quinttos", "quinttos"), ("Motivo", "motivo")]
     d.append([c[0] for c in cols])
     colores = {"Promociona": "D9EAD3", "Regular": "FFF2CC", "Recursa": "F4CCCC"}
@@ -288,7 +329,9 @@ def main():
         d.append([f.get(k) for _, k in cols])
         fill = colores.get(f["condicion"])
         if fill:
-            d.cell(d.max_row, 16).fill = PatternFill("solid", fgColor=fill)
+            d.cell(d.max_row, 17).fill = PatternFill("solid", fgColor=fill)
+        if f.get("ajuste"):
+            d.cell(d.max_row, 16).fill = PatternFill("solid", fgColor="CFE2F3")
         if f["cruce"] == "parcial (revisar)":
             d.cell(d.max_row, 6).fill = PatternFill("solid", fgColor="F9CB9C")
     for i, (h, _) in enumerate(cols, 1):
