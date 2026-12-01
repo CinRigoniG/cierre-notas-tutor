@@ -170,9 +170,9 @@ def main():
         req[t] = req[t] or {parte(it) for cm, it in items.items() if clas[cm][0] == t}
         if not req[t]:
             sys.exit(f"no encontré ninguna instancia del {t}: revisá la tabla de arriba y usá --instancias")
-        print(f"  {t}: nota = {'mín(' + '; '.join(sorted(req[t])) + ')' if len(req[t]) > 1 else 'mejor instancia'}")
+        print(f"  {t}: nota = {'desarrollo + cuestionario + oral (ver reglas.md)' if len(req[t]) > 1 else 'mejor instancia'}")
 
-    # notas por alumno
+    # notas por alumno: primero la mejor instancia de cada parte de cada parcial
     for al in cal["alumnos"]:
         mejor = {}          # (tipo, parte) -> (nota, ítem)
         extra = {"P1": (None, None), "P2": (None, None)}  # extraordinaria de una parte no obligatoria
@@ -192,28 +192,22 @@ def main():
                     continue
             if k not in mejor or v > mejor[k][0]:
                 mejor[k] = (v, it["itemname"])
-        calc = {"ext": ext}
-        for t in ("P1", "P2"):
-            partes = [(mejor.get((t, pt), (0.0, None)), pt) for pt in sorted(req[t])]
-            v = min(x[0][0] for x in partes)
-            desc = " | ".join((f"{pt}: " if len(partes) > 1 else "") + (x[1] or "sin nota") +
-                              (f" ({x[0]:g})" if len(partes) > 1 else "") for (x, pt) in [((a[0], a[1]), b) for a, b in partes])
-            if extra[t][0] is not None and extra[t][0] > v:
-                v, desc = extra[t][0], extra[t][1]
-            calc[t] = (v, desc if any(x[0][1] for x in partes) or extra[t][0] is not None else None, False)
         tp = mejor.get(("TPI", "tpi"), (0.0, None))
-        calc["TPI"] = (tp[0], tp[1], False)
-        calc["sin_notas"] = max(calc["P1"][0], calc["P2"][0], calc["TPI"][0]) == 0
-        al["calc"] = calc
+        al["calc"] = {"ext": ext, "_mejor": mejor, "_extra": extra, "oral": {}, "override": {},
+                      "TPI": (tp[0], tp[1], False), "pendiente": []}
 
-    # ajustes confirmados (instancias orales u otras que no están en el aula)
+    # ajustes confirmados (orales y todo lo que no está en el aula)
+    condiciones = []
     if "--ajustes" in a:
         por_mail = {al["email"].lower(): al for al in cal["alumnos"]}
         por_nom = {norm(f"{al['apellido']} {al['nombre']}"): al for al in cal["alumnos"]}
         malos, n = [], 0
         for i, ln in enumerate(leer_texto(a[a.index("--ajustes") + 1]).splitlines(), 1):
             ln = ln.strip()
-            if not ln or ln.startswith("#") or ln.lower().startswith("alumno;"):
+            if ln.startswith("#"):
+                condiciones.append(ln.lstrip("# ").strip())
+                continue
+            if not ln or ln.lower().startswith("alumno;"):
                 continue
             campos = [x.strip() for x in ln.split(";")] + ["", "", ""]
             quien, examen, nota, motivo = campos[0], campos[1].upper(), campos[2].upper(), campos[3] or "ajuste confirmado"
@@ -223,21 +217,66 @@ def main():
             c = al["calc"]
             if nota == "REGULAR" or examen == "REGULAR":
                 c["forzado"] = motivo
+            elif examen in ("ORAL-P1", "ORAL-P2"):
+                if nota not in ("APROBADO", "DESAPROBADO"):
+                    malos.append(f"línea {i}: el oral va APROBADO o DESAPROBADO, no «{campos[2]}»"); continue
+                c["oral"][examen[-2:]] = (nota == "APROBADO", motivo)
             elif examen in ("P1", "P2", "TPI"):
                 try:
                     v = float(nota.replace(",", "."))
                     assert 0 <= v <= 100
                 except Exception:
                     malos.append(f"línea {i}: nota inválida «{nota}»"); continue
-                c[examen] = (v, f"AJUSTE: {motivo}", False)
-                c["sin_notas"] = max(c["P1"][0], c["P2"][0], c["TPI"][0]) == 0
+                c["override"][examen] = (v, f"AJUSTE: {motivo}")
             else:
-                malos.append(f"línea {i}: examen inválido «{campos[1]}» (P1, P2, TPI o REGULAR)"); continue
-            c.setdefault("ajustes", []).append(f"{examen if examen != 'REGULAR' else ''}{' ' if examen != 'REGULAR' else ''}{nota}: {motivo}".strip())
+                malos.append(f"línea {i}: examen inválido «{campos[1]}» (P1, P2, TPI, ORAL-P1, ORAL-P2 o REGULAR)"); continue
+            c.setdefault("ajustes", []).append(f"{examen if examen != 'REGULAR' else ''} {nota}: {motivo}".strip())
             n += 1
         print(f"  ajustes aplicados: {n}")
+        for cnd in condiciones:
+            print(f"  # {cnd}")
         if malos:
             sys.exit("ajustes con problemas (no se calculó nada):\n  " + "\n  ".join(malos))
+
+    # nota de cada parcial (reglas.md, «Parciales con dos partes»)
+    def nota_parcial(c, t):
+        mejor, extra = c["_mejor"], c["_extra"]
+        if t in c["override"]:
+            return c["override"][t]
+        if req[t] == {"desarrollo", "cuestionario"}:
+            d, q = mejor.get((t, "desarrollo"), (0.0, None)), mejor.get((t, "cuestionario"), (0.0, None))
+            partes = f"desarrollo: {d[1] or 'sin nota'} ({d[0]:g}) | cuestionario: {q[1] or 'sin nota'} ({q[0]:g})"
+            if d[0] < 60:
+                v, desc = d[0], f"desarrollo < 60 → vale el desarrollo | {partes}"
+            elif c["ext"] or q[0] < 60:
+                v, desc = q[0], f"vale el cuestionario | {partes}"
+            else:
+                oral = c["oral"].get(t)
+                if oral is None:
+                    c["pendiente"].append(t)
+                    v, desc = q[0], f"FALTA CONFIRMAR EL ORAL | {partes}"
+                elif oral[0]:
+                    v, desc = q[0], f"oral aprobado ({oral[1]}) → vale el cuestionario | {partes}"
+                else:
+                    c["forzado"] = f"desaprobó el oral del {t} ({oral[1]})"
+                    v, desc = 50.0, f"oral desaprobado ({oral[1]}) → regular | {partes}"
+            if not d[1] and not q[1]:
+                desc = None
+        else:
+            pt = next(iter(req[t]))
+            v, desc = mejor.get((t, pt), (0.0, None))
+        if extra[t][0] is not None and extra[t][0] > v:
+            v, desc = extra[t][0], extra[t][1]
+        return v, desc
+
+    for al in cal["alumnos"]:
+        c = al["calc"]
+        for t in ("P1", "P2"):
+            v, desc = nota_parcial(c, t)
+            c[t] = (v, desc, False)
+        if "TPI" in c["override"]:
+            c["TPI"] = (*c["override"]["TPI"], False)
+        c["sin_notas"] = max(c["P1"][0], c["P2"][0], c["TPI"][0]) == 0
 
     # alumnos que no pueden promocionar por algo que no está en el aula (ej. oral de Prog 4)
     forz = {}
@@ -306,6 +345,9 @@ def main():
             else:
                 cond, nota, mot = evaluar(c["P1"][0], c["P2"][0], c["TPI"][0], c["ext"], c.get("forzado"))
                 f.update(condicion=cond, nota=r6(nota), quinttos=a_quinttos(nota), motivo=mot)
+                if cond == "Promociona" and c["pendiente"]:
+                    f.update(condicion="Pendiente", nota=None, quinttos=None,
+                             motivo=f"falta confirmar el oral del {', '.join(c['pendiente'])}: línea vacía hasta confirmarlo")
         else:
             f.update(condicion="No está en Moodle", nota=None, quinttos=None, motivo="no se encontró en el aula: línea vacía")
         filas.append(f)
@@ -325,7 +367,7 @@ def main():
             ("TPI", "TPI"), ("TPI instancia", "TPI_inst"), ("Rindió extraord.", "ext"), ("Ajuste confirmado", "ajuste"),
             ("Condición", "condicion"), ("Nota (0-100)", "nota"), ("Calificación Quinttos", "quinttos"), ("Motivo", "motivo")]
     d.append([c[0] for c in cols])
-    colores = {"Promociona": "D9EAD3", "Regular": "FFF2CC", "Recursa": "F4CCCC"}
+    colores = {"Promociona": "D9EAD3", "Regular": "FFF2CC", "Recursa": "F4CCCC", "Pendiente": "D9D2E9"}
     for f in filas:
         d.append([f.get(k) for _, k in cols])
         fill = colores.get(f["condicion"])
@@ -349,6 +391,10 @@ def main():
     [s.append([k, q[k]]) for k in sorted(q)]
     s.append([]); s.append(["Cruces a revisar", sum(1 for f in filas if f["cruce"] == "parcial (revisar)")])
     s.append(["Calificador bajado", cal["bajado"]])
+    if condiciones:
+        s.append([]); s.append(["Notas del archivo de ajustes (condiciones del oral, fuentes)"])
+        for cnd in condiciones:
+            s.append([cnd])
 
     ns = wd.create_sheet("En Moodle, no en el acta")
     ns.append(["Apellido", "Nombre", "Email", "Comisión", "P1", "P2", "TPI"])

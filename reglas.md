@@ -1,6 +1,6 @@
 # Condiciones de cierre: Programación I a IV (TUPaD, cursada A2026)
 
-Versión 4, del 01/12/2026, con las decisiones de la profesora. Desde la versión 3 incluye Prog III y IV, con las mismas reglas. Esta es la única fuente de las reglas: el script `scripts/calcular_cierre.py` las implementa tal cual. Si cambia una regla, se cambia acá y en el script al mismo tiempo.
+Versión 5, del 01/12/2026, con las decisiones de la profesora. Desde la versión 3 incluye Prog III y IV, con las mismas reglas. Esta es la única fuente de las reglas: el script `scripts/calcular_cierre.py` las implementa tal cual. Si cambia una regla, se cambia acá y en el script al mismo tiempo.
 
 ---
 
@@ -17,8 +17,20 @@ Todas las notas están en escala 0 a 100 y se toman del calificador de Moodle.
 
 - Un parcial o un TPI sin nota en ninguna instancia vale **0**.
 - **Las notas de la instancia extraordinaria de un parcial valen como máximo 50.** Moodle guarda la nota real del cuestionario, por ejemplo 100, pero quien aprueba en extraordinaria queda regular con 50, así que para el cálculo se toma `mín(nota; 50)`.
-- **Parciales con dos partes** (Prog III y IV: el P2 tiene una tarea de desarrollo y un cuestionario). Se toma la mejor instancia de **cada** parte, y el parcial vale **la más baja de las dos**: `P = mín(desarrollo; cuestionario)`. Si falta una de las partes, el parcial vale 0. Una parte es obligatoria si tiene alguna instancia que no sea extraordinaria. Si una extraordinaria tiene una parte que en las demás instancias no existe (por ejemplo, el cuestionario de código del P1 extraordinario de Prog IV), su nota, con tope de 50, también cuenta como nota de ese parcial.
-- **Lo que no está en el aula.** Si la profesora pasa una lista de alumnos que no pueden promocionar, por ejemplo quienes desaprobaron el oral del P2 de Prog IV, esos alumnos van con 50, salvo que recursen.
+- **Parciales con dos partes y oral** (Prog III y IV: el P2 tiene una tarea de desarrollo, un cuestionario y una instancia oral). De cada parte se toma la mejor instancia, y la nota del parcial se define así:
+
+  | Desarrollo | Cuestionario | Oral | Nota del parcial |
+  |---|---|---|---|
+  | menos de 60 | — | — | la del desarrollo |
+  | 60 o más | menos de 60 (o sin nota) | — | la del cuestionario |
+  | 60 o más | 60 o más | **aprobado** | **la del cuestionario** |
+  | 60 o más | 60 o más | desaprobado | 50: queda **regular** |
+  | 60 o más | 60 o más | sin confirmar | **Pendiente**: línea vacía hasta confirmar el oral |
+
+  Las **condiciones de aprobación del oral** no son fijas: se preguntan en cada cierre, por ejemplo «las dos preguntas conceptuales bien», y quedan registradas en el archivo de ajustes. Si rindió una extraordinaria, el oral no se pide, porque ya queda regular. *Supuesto a validar:* con el cuestionario por debajo de 60, el oral no cambia la condición (como mucho, regular), así que no se exige.
+
+  Una parte es obligatoria si tiene alguna instancia que no sea extraordinaria. Si una extraordinaria tiene una parte que en las demás instancias no existe (por ejemplo, el cuestionario de código del P1 extraordinario de Prog IV), su nota, con tope de 50, también cuenta como nota de ese parcial.
+- **Lo que no está en el aula.** Si la profesora pasa una lista de alumnos que no pueden promocionar, esos alumnos van con 50, salvo que recursen.
 - No cuentan: modelos de parcial, ítems «test», simulacros, ni ítems marcados «[Borrado en progreso]».
 - Las copias de un turno, por ejemplo «Turno mañana (copia)», sí cuentan como esa misma instancia.
 
@@ -26,10 +38,10 @@ Todas las notas están en escala 0 a 100 y se toman del calificador de Moodle.
 Una instancia oral de un examen no figura en el calificador de Moodle. **Si en algún examen hubo una instancia oral, no se cierra con la nota del aula sola**:
 1. Se le pide al tutor de la comisión **su planilla o el link** donde registró el resultado del oral.
 2. Se verifica la instancia: para cada alumno que tuvo oral, se pone lado a lado la nota del aula y el resultado de la planilla.
-3. **El tutor confirma qué nota queda para esa instancia.** Puede ser una nota de 0 a 100 para el examen, o «no puede promocionar» (regular, 50).
+3. **Se preguntan las condiciones de aprobación del oral** y, con ellas, **el tutor confirma el resultado de cada alumno**: oral aprobado o desaprobado. Puede confirmar también una nota de 0 a 100 para el examen, o «no puede promocionar» (regular, 50).
 4. Solo lo confirmado se carga como **ajuste**, con el motivo y la fuente («oral 27/11, planilla de C4-05»). En el detalle queda en la columna «Ajuste confirmado».
 
-Nunca se deduce el resultado de un oral. Si no hay planilla ni confirmación, ese examen queda sin ajuste y se avisa que la condición de esos alumnos puede no ser la final.
+Nunca se deduce el resultado de un oral. Si no hay planilla ni confirmación, el alumno que dependía del oral para promocionar queda **Pendiente**, con la línea vacía, y se avisa cuántos quedaron así.
 
 ## 2. Reglas, en orden de prioridad
 
@@ -57,7 +69,7 @@ Esta regla le gana a todo lo demás. Por ejemplo, un parcial con 95, el otro con
 ### Regla 3: REGULAR (nota 50)
 Se aplica a quien no recursa ni promociona:
 - algún parcial entre 40 y 59,99;
-- figura en la lista de la profesora, por ejemplo por haber desaprobado el oral de Prog IV;
+- desaprobó el oral de un parcial con dos partes, o figura en la lista de la profesora;
 - rindió alguna instancia extraordinaria de parcial. Va con **50 siempre**, aunque ya tuviera el parcial aprobado en otra instancia: si rindió la extraordinaria es porque desaprobó el oral;
 - parciales aprobados **sin TPI**;
 - parciales aprobados con **TPI desaprobado**, es decir, entregado con menos de 60.
