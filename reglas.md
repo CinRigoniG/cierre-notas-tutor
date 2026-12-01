@@ -1,6 +1,6 @@
-# Condiciones de cierre: Programación I y II (TUPaD, cursada A2026)
+# Condiciones de cierre: Programación I a IV (TUPaD, cursada A2026)
 
-Versión 2, del 01/12/2026, con las decisiones de la profesora. Esta es la única fuente de las reglas: el script `scripts/calcular_cierre.py` las implementa tal cual. Si cambia una regla, se cambia acá y en el script al mismo tiempo.
+Versión 3, del 01/12/2026, con las decisiones de la profesora. Desde la versión 3 incluye Prog III y IV, con las mismas reglas. Esta es la única fuente de las reglas: el script `scripts/calcular_cierre.py` las implementa tal cual. Si cambia una regla, se cambia acá y en el script al mismo tiempo.
 
 ---
 
@@ -10,14 +10,16 @@ Todas las notas están en escala 0 a 100 y se toman del calificador de Moodle.
 
 | Dato | Cómo se obtiene |
 |---|---|
-| **P1** | La **mejor** nota entre todas las instancias del 1er parcial: parcial, recuperatorio y extraordinaria. |
+| **P1** | La **mejor** nota entre todas las instancias del 1er parcial: parcial, recuperatorio y extraordinaria. Si el parcial tiene dos partes, ver abajo. |
 | **P2** | Lo mismo para el 2do parcial. |
 | **TPI** | La **mejor** nota entre todas las instancias del Trabajo Integrador, **incluida la extraordinaria**. |
 | **Rindió extraordinaria** | Sí, si tiene nota en **alguna** instancia extraordinaria de un parcial, sea del P1 o del P2. |
 
 - Un parcial o un TPI sin nota en ninguna instancia vale **0**.
 - **Las notas de la instancia extraordinaria de un parcial valen como máximo 50.** Moodle guarda la nota real del cuestionario, por ejemplo 100, pero quien aprueba en extraordinaria queda regular con 50, así que para el cálculo se toma `mín(nota; 50)`.
-- No cuentan: modelos de parcial, simulacros, ni ítems marcados «[Borrado en progreso]».
+- **Parciales con dos partes** (Prog III y IV: el P2 tiene una tarea de desarrollo y un cuestionario). Se toma la mejor instancia de **cada** parte, y el parcial vale **la más baja de las dos**: `P = mín(desarrollo; cuestionario)`. Si falta una de las partes, el parcial vale 0. Una parte es obligatoria si tiene alguna instancia que no sea extraordinaria. Si una extraordinaria tiene una parte que en las demás instancias no existe (por ejemplo, el cuestionario de código del P1 extraordinario de Prog IV), su nota, con tope de 50, también cuenta como nota de ese parcial.
+- **Lo que no está en el aula.** Si la profesora pasa una lista de alumnos que no pueden promocionar, por ejemplo quienes desaprobaron el oral del P2 de Prog IV, esos alumnos van con 50, salvo que recursen.
+- No cuentan: modelos de parcial, ítems «test», simulacros, ni ítems marcados «[Borrado en progreso]».
 - Las copias de un turno, por ejemplo «Turno mañana (copia)», sí cuentan como esa misma instancia.
 
 ## 2. Reglas, en orden de prioridad
@@ -46,6 +48,7 @@ Esta regla le gana a todo lo demás. Por ejemplo, un parcial con 95, el otro con
 ### Regla 3: REGULAR (nota 50)
 Se aplica a quien no recursa ni promociona:
 - algún parcial entre 40 y 59,99;
+- figura en la lista de la profesora, por ejemplo por haber desaprobado el oral de Prog IV;
 - rindió alguna instancia extraordinaria de parcial. Va con **50 siempre**, aunque ya tuviera el parcial aprobado en otra instancia: si rindió la extraordinaria es porque desaprobó el oral;
 - parciales aprobados **sin TPI**;
 - parciales aprobados con **TPI desaprobado**, es decir, entregado con menos de 60.

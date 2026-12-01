@@ -1,8 +1,9 @@
-"""Calcula la nota final de cierre (Prog I / Prog II TUPaD) y arma las planillas.
+"""Calcula la nota final de cierre (Programación I a IV, TUPaD) y arma las planillas.
 
 Uso:
   python calcular_cierre.py <calificador.json> <acta_quinttos.xlsx | -> <carpeta_salida> <etiqueta>
                             [--comision C1-05[,C1-06]] [--instancias instancias.json] [--solo-instancias]
+                            [--forzar-regular lista.txt]
 
 - calificador.json: lo que baja bajar_calificador.py.
 - acta_quinttos.xlsx: la planilla de importación que da Quinttos (hoja "Importacion",
@@ -13,6 +14,9 @@ Uso:
   completa solo las filas de esos alumnos y deja el resto del acta como estaba.
 - --instancias: corrige la clasificación automática por cmid
   ({"<cmid>": "P1|P2|TPI|excluir", "<cmid>_ext": true|false}).
+- --forzar-regular: archivo con un alumno por línea (email o «APELLIDO NOMBRE»), y
+  opcionalmente «;motivo». Esos alumnos no pueden promocionar: van con 50 si no recursan.
+  Sirve para lo que no está en el aula, como el oral del P2 de Prog 4.
 - --solo-instancias: muestra cómo quedó clasificado cada ítem y sale (para revisar antes).
 
 Las reglas están en ../reglas.md. Esta es la única implementación: si cambia una regla,
@@ -27,7 +31,9 @@ from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 
 # ---------------------------------------------------------------- instancias
-EXCLUIR = re.compile(r"modelo|simulacro|borrado|pr[aá]ctica", re.I)
+EXCLUIR = re.compile(r"modelo|simulacro|borrado|pr[aá]ctica|test", re.I)
+P1_RE = re.compile(r"primer (examen )?parcial|parcial[ _]1(?!\d)", re.I)
+P2_RE = re.compile(r"segundo (examen )?parcial|parcial[ _]2(?!\d)", re.I)
 ES_EXT = re.compile(r"extraordinari", re.I)
 
 def clasificar(item, override):
@@ -37,11 +43,11 @@ def clasificar(item, override):
         tipo = override[cm]
     elif EXCLUIR.search(nombre):
         tipo = "excluir"
-    elif item["itemmodule"] == "assign" and re.search(r"trabajo integrador", nombre, re.I):
+    elif item["itemmodule"] == "assign" and re.search(r"trabajo (pr[aá]ctico )?integrador", nombre, re.I):
         tipo = "TPI"
-    elif item["itemmodule"] == "quiz" and re.search(r"primer (examen )?parcial", nombre, re.I):
+    elif item["itemmodule"] in ("quiz", "assign") and P1_RE.search(nombre):
         tipo = "P1"
-    elif item["itemmodule"] == "quiz" and re.search(r"segundo (examen )?parcial", nombre, re.I):
+    elif item["itemmodule"] in ("quiz", "assign") and P2_RE.search(nombre):
         tipo = "P2"
     else:
         tipo = "excluir"
@@ -55,7 +61,11 @@ def r6(x):
 def nf_formula(p1, p2, tpi):
     return r6(((p1 + p2) / 2) * 0.3 + tpi * 0.7)
 
-def evaluar(p1, p2, tpi, ext):
+def parte(item):
+    """Un parcial puede tener dos partes: desarrollo (tarea) y cuestionario."""
+    return "desarrollo" if item["itemmodule"] == "assign" else "cuestionario"
+
+def evaluar(p1, p2, tpi, ext, forzado=None):
     """p1, p2, tpi: mejor nota 0-100 (0 si no hay). ext: rindió alguna extraordinaria de parcial.
     Devuelve (condicion, nota_0_100, motivo)."""
     nf = nf_formula(p1, p2, tpi)
@@ -64,10 +74,12 @@ def evaluar(p1, p2, tpi, ext):
         cual = " y ".join(n for n, v in (("P1", p1), ("P2", p2)) if v < 40)
         return "Recursa", min(nf, 20.0), f"{cual} < 40 o ausente; nota = mín(NF {nf:g}; 20)"
     # Regla 2: promoción
-    if p1 >= 60 and p2 >= 60 and tpi >= 60 and not ext:
+    if p1 >= 60 and p2 >= 60 and tpi >= 60 and not ext and not forzado:
         return "Promociona", nf, "P1, P2 y TPI ≥ 60 sin extraordinaria"
     # Regla 3: regular
-    if ext:
+    if forzado:
+        m = forzado
+    elif ext:
         m = "rindió instancia extraordinaria"
     elif p1 < 60 or p2 < 60:
         m = "parcial entre 40 y 59"
@@ -139,22 +151,74 @@ def main():
     if "--solo-instancias" in a:
         return
 
+    # partes obligatorias de cada parcial: las que tienen alguna instancia NO extraordinaria
+    # (en Prog 1-2 solo cuestionario; en Prog 3-4 el P2 es desarrollo + cuestionario).
+    req = {"P1": set(), "P2": set()}
+    for cm, it in items.items():
+        t, e = clas[cm]
+        if t in req and not e:
+            req[t].add(parte(it))
+    for t in req:
+        req[t] = req[t] or {parte(it) for cm, it in items.items() if clas[cm][0] == t}
+        if not req[t]:
+            sys.exit(f"no encontré ninguna instancia del {t}: revisá la tabla de arriba y usá --instancias")
+        print(f"  {t}: nota = {'mín(' + '; '.join(sorted(req[t])) + ')' if len(req[t]) > 1 else 'mejor instancia'}")
+
     # notas por alumno
     for al in cal["alumnos"]:
-        best = {"P1": (0.0, None, False), "P2": (0.0, None, False), "TPI": (0.0, None, False)}
-        ext = False; alguna = False
+        mejor = {}          # (tipo, parte) -> (nota, ítem)
+        extra = {"P1": (None, None), "P2": (None, None)}  # extraordinaria de una parte no obligatoria
+        ext = False
         for it in al["items"]:
             t, e = clas[it["cmid"]]
             if t == "excluir" or it["nota"] is None:
                 continue
-            v = float(it["nota"]); alguna = True
+            v = float(it["nota"])
+            k = (t, "tpi" if t == "TPI" else parte(it))
             if e and t in ("P1", "P2"):
                 ext = True
-                v = min(v, 50.0)  # un parcial aprobado en extraordinaria vale 50 (reglas.md, regla 3)
-            if v > best[t][0] or best[t][1] is None:
-                best[t] = (v, it["itemname"], e)
-        al["calc"] = {"P1": best["P1"], "P2": best["P2"], "TPI": best["TPI"], "ext": ext,
-                      "sin_notas": max(best[k][0] for k in best) == 0}
+                v = min(v, 50.0)  # un parcial aprobado en extraordinaria vale 50 (reglas.md)
+                if k[1] not in req[t]:
+                    if extra[t][0] is None or v > extra[t][0]:
+                        extra[t] = (v, it["itemname"])
+                    continue
+            if k not in mejor or v > mejor[k][0]:
+                mejor[k] = (v, it["itemname"])
+        calc = {"ext": ext}
+        for t in ("P1", "P2"):
+            partes = [(mejor.get((t, pt), (0.0, None)), pt) for pt in sorted(req[t])]
+            v = min(x[0][0] for x in partes)
+            desc = " | ".join((f"{pt}: " if len(partes) > 1 else "") + (x[1] or "sin nota") +
+                              (f" ({x[0]:g})" if len(partes) > 1 else "") for (x, pt) in [((a[0], a[1]), b) for a, b in partes])
+            if extra[t][0] is not None and extra[t][0] > v:
+                v, desc = extra[t][0], extra[t][1]
+            calc[t] = (v, desc if any(x[0][1] for x in partes) or extra[t][0] is not None else None, False)
+        tp = mejor.get(("TPI", "tpi"), (0.0, None))
+        calc["TPI"] = (tp[0], tp[1], False)
+        calc["sin_notas"] = max(calc["P1"][0], calc["P2"][0], calc["TPI"][0]) == 0
+        al["calc"] = calc
+
+    # alumnos que no pueden promocionar por algo que no está en el aula (ej. oral de Prog 4)
+    forz = {}
+    if "--forzar-regular" in a:
+        for ln in open(a[a.index("--forzar-regular") + 1], encoding="utf-8"):
+            ln = ln.strip()
+            if not ln or ln.startswith("#"):
+                continue
+            quien, _, motivo = ln.partition(";")
+            forz[quien.strip()] = motivo.strip() or "no puede promocionar (lista de la profesora)"
+        por_mail = {al["email"].lower(): al for al in cal["alumnos"]}
+        por_nom = {norm(f"{al['apellido']} {al['nombre']}"): al for al in cal["alumnos"]}
+        sin = []
+        for quien, motivo in forz.items():
+            al = por_mail.get(quien.lower()) or por_nom.get(norm(quien))
+            if al:
+                al["calc"]["forzado"] = motivo
+            else:
+                sin.append(quien)
+        print(f"  forzar regular: {len(forz) - len(sin)} de {len(forz)} encontrados")
+        if sin:
+            sys.exit("no encontré en el aula a: " + "; ".join(sin) + " (usá el email o «APELLIDO NOMBRE» como figura en Moodle)")
 
     def es_mio(al):
         return not comis or any(c in (al["comision"] or "").upper() for c in comis)
@@ -198,7 +262,7 @@ def main():
             if c["sin_notas"]:
                 f.update(condicion="Sin notas", nota=None, quinttos=None, motivo="sin notas en parciales ni TPI: línea vacía")
             else:
-                cond, nota, mot = evaluar(c["P1"][0], c["P2"][0], c["TPI"][0], c["ext"])
+                cond, nota, mot = evaluar(c["P1"][0], c["P2"][0], c["TPI"][0], c["ext"], c.get("forzado"))
                 f.update(condicion=cond, nota=r6(nota), quinttos=a_quinttos(nota), motivo=mot)
         else:
             f.update(condicion="No está en Moodle", nota=None, quinttos=None, motivo="no se encontró en el aula: línea vacía")

@@ -1,6 +1,6 @@
 # cierre-notas-tutor
 
-Skill de Claude Code para **tutores** de Programación I y II (TUPaD). Calcula la nota final de cierre de los alumnos de **tu comisión** desde el calificador de Moodle (tup.sied) y arma una planilla con la condición de cada uno: promociona, regular (50), recursa o sin nota.
+Skill de Claude Code para **tutores** de Programación I a IV (TUPaD). Calcula la nota final de cierre de los alumnos de **tu comisión** desde el calificador de Moodle (tup.sied) y arma una planilla con la condición de cada uno: promociona, regular (50), recursa o sin nota.
 
 Usa las mismas reglas que la versión de la profesora, [cierre-notas-tupad](https://github.com/CinRigoniG/cierre-notas-tupad). Están en [`reglas.md`](reglas.md).
 

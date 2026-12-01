@@ -1,7 +1,7 @@
 ---
 name: cierre-notas-tutor
 description: >-
-  Para el TUTOR de una comisión de Programación I o II (TUPaD): calcula la nota final de
+  Para el TUTOR de una comisión de Programación I a IV (TUPaD): calcula la nota final de
   cierre de SUS alumnos (promociona / regular 50 / recursa / sin nota) desde el
   calificador de Moodle (tup.sied), con las mismas reglas que usa la profesora, y arma
   una planilla de su comisión. Usala cuando un tutor pida "el cierre de mi comisión",
@@ -9,7 +9,7 @@ description: >-
   le queda a cada uno", "completá mis filas del acta de Quinttos".
 ---
 
-# Cierre de notas: vista del tutor (Prog I y II)
+# Cierre de notas: vista del tutor (Prog I a IV)
 
 Esta skill hace el mismo cálculo que la de la profesora (`cierre-notas-tupad`), pero
 solo para la comisión del tutor. Las reglas están en `reglas.md` y son las mismas para
@@ -23,8 +23,13 @@ condición final la define ella.
 - Un `python` con **openpyxl**: `pip install openpyxl`.
 
 ## Entradas
-- **Materia**: Prog I = curso 74 y Prog II = curso 81 en tup.sied (cohorte A2026). Para
-  otras cohortes, ver `aulas.json` de tup-campus-navigator.
+- **Materia**, en tup.sied (cohorte A2026): Prog I = curso 74, Prog II = 81, Prog III = 82
+  y Prog IV = 57. Para otras cohortes, ver `aulas.json` de tup-campus-navigator.
+- **Prog IV, oral del P2**: el resultado no está en el aula. Si la profesora le pasó al
+  tutor la lista de quienes lo desaprobaron, se usa con `--forzar-regular lista.txt` (un
+  alumno por línea: email o «APELLIDO NOMBRE»). **Sin la lista, avisale que en Prog IV
+  la promoción puede estar contada de más**: el oral lo define la profesora.
+- En Prog III y IV el P2 vale la más baja entre el desarrollo y el cuestionario.
 - **Comisión**: si no la dice, usá `--mis-comisiones`, que toma las comisiones en las que
   está inscripto el tutor. Si no figura en ninguna, preguntale cuál es (por ejemplo, C1-05).
 - **Acta de Quinttos** (opcional): el `importacion_calificaciones_*.xlsx` original, si la
