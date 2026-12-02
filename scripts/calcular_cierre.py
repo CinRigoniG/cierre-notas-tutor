@@ -3,7 +3,7 @@
 Uso:
   python calcular_cierre.py <calificador.json> <acta_quinttos.xlsx | -> <carpeta_salida> <etiqueta>
                             [--comision C1-05[,C1-06]] [--instancias instancias.json] [--solo-instancias]
-                            [--forzar-regular lista.txt] [--ajustes ajustes.csv]
+                            [--forzar-regular lista.txt] [--ajustes ajustes.csv] [--cruces cruces.csv]
 
 - calificador.json: lo que baja bajar_calificador.py.
 - acta_quinttos.xlsx: la planilla de importación que da Quinttos (hoja "Importacion",
@@ -24,6 +24,10 @@ Uso:
 - --forzar-regular: archivo con un alumno por línea (email o «APELLIDO NOMBRE»), y
   opcionalmente «;motivo». Esos alumnos no pueden promocionar: van con 50 si no recursan.
   Sirve para lo que no está en el aula, como el oral del P2 de Prog 4.
+- --cruces: cruces entre el acta y Moodle CONFIRMADOS por la profesora, para cuando el
+  nombre no coincide (ej. alguien que cambió el apellido en el aula). Uno por línea:
+      APELLIDO NOMBRE (acta);email o «APELLIDO NOMBRE» en Moodle;motivo
+  Le gana al cruce automático y queda como «confirmado: motivo» en la columna Cruce.
 - --solo-instancias: muestra cómo quedó clasificado cada ítem y sale (para revisar antes).
 
 Las reglas están en ../reglas.md. Esta es la única implementación: si cambia una regla,
@@ -320,6 +324,26 @@ def main():
                 acta.append({"fila": row, "nombre": str(nom), "orden": ws.cell(row, 1).value,
                              "matricula": ws.cell(row, 2).value, "documento": ws.cell(row, 3).value})
         cruce = cruzar(acta, cal["alumnos"])  # contra todo el curso, para no forzar cruces falsos
+        if "--cruces" in a:
+            por_mail = {al["email"].lower(): al for al in cal["alumnos"]}
+            por_nom = {norm(f"{al['apellido']} {al['nombre']}"): al for al in cal["alumnos"]}
+            por_acta = {norm(r["nombre"]): r for r in acta}
+            malos = []
+            for i, ln in enumerate(leer_texto(a[a.index("--cruces") + 1]).splitlines(), 1):
+                ln = ln.strip()
+                if not ln or ln.startswith("#") or ln.lower().startswith("acta;"):
+                    continue
+                campos = [x.strip() for x in ln.split(";")] + ["", ""]
+                r = por_acta.get(norm(campos[0]))
+                al = por_mail.get(campos[1].lower()) or por_nom.get(norm(campos[1]))
+                if not r or not al:
+                    malos.append(f"línea {i}: no encontré «{campos[0] if not r else campos[1]}»"); continue
+                otra = [k for k, v in cruce.items() if v[0]["id"] == al["id"] and k != r["fila"]]
+                if otra:
+                    malos.append(f"línea {i}: «{campos[1]}» ya está cruzado con la fila {otra[0]} del acta"); continue
+                cruce[r["fila"]] = (al, "confirmado: " + (campos[2] or "cruce confirmado"))
+            if malos:
+                sys.exit("cruces con problemas (no se calculó nada):\n  " + "\n  ".join(malos))
         if comis:
             acta = [r for r in acta if r["fila"] in cruce and es_mio(cruce[r["fila"]][0])]
     else:

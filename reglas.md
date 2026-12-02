@@ -1,6 +1,6 @@
 # Condiciones de cierre: Programación I a IV (TUPaD, cursada A2026)
 
-Versión 5, del 01/12/2026, con las decisiones de la profesora. Desde la versión 3 incluye Prog III y IV, con las mismas reglas. Esta es la única fuente de las reglas: el script `scripts/calcular_cierre.py` las implementa tal cual. Si cambia una regla, se cambia acá y en el script al mismo tiempo.
+Versión 6, del 02/12/2026, con las decisiones de la profesora. Desde la versión 3 incluye Prog III y IV, con las mismas reglas. Esta es la única fuente de las reglas: el script `scripts/calcular_cierre.py` las implementa tal cual. Si cambia una regla, se cambia acá y en el script al mismo tiempo.
 
 ---
 
@@ -97,6 +97,8 @@ El acta de Quinttos tiene matrícula, DNI y «APELLIDO NOMBRES». Moodle no le m
 3. todas las palabras de uno están dentro del otro, con un único candidato. Este caso se marca **«parcial (revisar)»** y hay que mirarlo a mano antes de cargar.
 
 Los alumnos que quedan sin cruzar de cada lado se listan en el detalle: «no está en Moodle» y la hoja «En Moodle, no en el acta».
+
+Si la profesora confirma que un alumno del acta y uno de Moodle son la misma persona aunque el nombre no coincida (por ejemplo, porque cambió el apellido en el aula), ese cruce se carga en un archivo de cruces confirmados (`--cruces`) y le gana al cruce automático. Nunca se cruza por parecido sin esa confirmación.
 
 ## 5. Ejemplos de control
 

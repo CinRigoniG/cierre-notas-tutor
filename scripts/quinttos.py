@@ -32,7 +32,10 @@ def opciones_desplegable(path):
     with zipfile.ZipFile(path) as z:
         hoja = _ruta_hoja(z, "Importacion")
         xml = z.read(hoja).decode("utf-8")
-        m = re.search(r"<xm:f>'?([^'!<]+)'?!\$A\$(\d+):\$A\$(\d+)</xm:f>", xml)
+        # Quinttos lo guarda como extensión x14 (<xm:f>); si el acta pasó por otra
+        # herramienta que lo conserva, puede venir como validación común (<formula1>).
+        m = re.search(r"<xm:f>'?([^'!<]+)'?!\$A\$(\d+):\$A\$(\d+)</xm:f>", xml) or \
+            re.search(r"<formula1>=?'?([^'!<]+)'?!\$A\$(\d+):\$A\$(\d+)</formula1>", xml)
         if not m:
             raise ValueError("el acta no tiene el desplegable de Quinttos: usá el archivo original descargado de Quinttos")
         sst = _shared(z)
